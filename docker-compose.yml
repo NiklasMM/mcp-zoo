@@ -132,6 +132,36 @@ services:
     # extra_hosts:
     #   - "host.docker.internal:host-gateway"
 
+  grist-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile.grist
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      GRIST_API_KEY: ${GRIST_API_KEY:?set GRIST_API_KEY in .env}
+      # Grist instance API URL as seen from inside the Docker network,
+      # including the /api suffix. Defaults to the hosted Grist; set
+      # GRIST_API_URL in .env for a self-hosted instance.
+      GRIST_API_URL: ${GRIST_API_URL:-https://docs.getgrist.com/api}
+    command:
+      - --stdio
+      - "mcp-server-grist"
+      - --outputTransport
+      - streamableHttp
+      - --port
+      - "8000"
+      - --streamableHttpPath
+      - /mcp
+      - --stateful
+      - --sessionTimeout
+      - "600000"
+    # No ports published: only nginx can reach this container.
+    # If Grist runs on the Docker host (Linux), uncomment:
+    # extra_hosts:
+    #   - "host.docker.internal:host-gateway"
+
   nginx:
     image: nginx:stable-alpine
     restart: unless-stopped

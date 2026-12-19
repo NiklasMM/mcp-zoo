@@ -2,7 +2,7 @@
 
 A small, private, self-hosted gateway for [MCP](https://modelcontextprotocol.io) (Model Context Protocol) servers. Each stdio-based MCP server is wrapped by [supergateway](https://github.com/supercorp-ai/supergateway) and exposed over Streamable HTTP, with **nginx** as the single entry point enforcing per-server token auth via the `X-MCP-PROXY-PASS` header (the deployment environment strips `Authorization` headers, so HTTP Basic auth cannot be used).
 
-Currently wrapped: the [Mealie MCP server](https://github.com/rldiao/mealie-mcp-server) at `/mealie`, the [AnyList MCP server](https://github.com/bobby060/anylist-mcp) at `/anylist`, and the [Gitea MCP server](https://gitea.com/gitea/gitea-mcp) at `/gitea`.
+Currently wrapped: the [Mealie MCP server](https://github.com/rldiao/mealie-mcp-server) at `/mealie`, the [AnyList MCP server](https://github.com/bobby060/anylist-mcp) at `/anylist`, the [Gitea MCP server](https://gitea.com/gitea/gitea-mcp) at `/gitea`, the [Actual Budget MCP server](https://github.com/s-stefanov/actual-mcp) at `/actual`, and the [Grist MCP server](https://github.com/nic01asFr/mcp-server-grist) at `/grist`.
 
 ## Architecture
 
@@ -22,6 +22,8 @@ client ──(X-MCP-PROXY-PASS: <token>)──▶ nginx:48080/<name> ──▶ <
 - Mealie API token (Settings → API Tokens in Mealie)
 - An [AnyList](https://www.anylist.com/) account (email + password)
 - A [Gitea](https://about.gitea.com) instance (gitea.com or self-hosted) and a personal access token (Settings → Applications → Generate New Token)
+- An [Actual Budget](https://actualbudget.org) server and its login password
+- A [Grist](https://www.getgrist.com) account (docs.getgrist.com or self-hosted) and an API key (Profile Settings → API)
 
 ## Quick start
 
@@ -29,7 +31,7 @@ client ──(X-MCP-PROXY-PASS: <token>)──▶ nginx:48080/<name> ──▶ <
 
    ```bash
    cp .env.example .env
-   # Edit .env and set MEALIE_BASE_URL, MEALIE_API_KEY, ANYLIST_USERNAME, ANYLIST_PASSWORD, GITEA_HOST, GITEA_ACCESS_TOKEN
+   # Edit .env and set MEALIE_BASE_URL, MEALIE_API_KEY, ANYLIST_USERNAME, ANYLIST_PASSWORD, GITEA_HOST, GITEA_ACCESS_TOKEN, ACTUAL_SERVER_URL, ACTUAL_PASSWORD, GRIST_API_KEY
    ```
 
 2. **Create a gateway token**
@@ -65,6 +67,8 @@ Point your MCP client at:
 URL:      http://<host>:48080/mealie     # Mealie
           http://<host>:48080/anylist   # AnyList
           http://<host>:48080/gitea     # Gitea
+          http://<host>:48080/actual    # Actual Budget
+          http://<host>:48080/grist     # Grist
 Header:   X-MCP-PROXY-PASS: <token from add-auth.sh>
 ```
 
@@ -92,6 +96,12 @@ Accept: application/json, text/event-stream
 | `GITEA_READONLY` | No | Set to `true` to hide write tools (create/update/delete) |
 | `GITEA_SCOPES` | No | Comma-separated tool scopes to expose (e.g. `issue,pull_request,repository`) |
 | `GITEA_TOOLS` | No | Comma-separated individual tool names to expose |
+| `ACTUAL_SERVER_URL` | Yes | URL of the Actual server as seen from inside the Docker network, with scheme (e.g. `http://actual.lan:5006`) |
+| `ACTUAL_PASSWORD` | Yes | Login password of the Actual server |
+| `ACTUAL_BUDGET_SYNC_ID` | No | Budget sync ID; when unset the first budget on the server is used |
+| `ACTUAL_BUDGET_ENCRYPTION_PASSWORD` | No | Only for end-to-end encrypted budget files |
+| `GRIST_API_KEY` | Yes | Grist API key (Profile Settings → API in Grist) |
+| `GRIST_API_URL` | No | Grist instance API URL including the `/api` suffix; defaults to `https://docs.getgrist.com/api` |
 
 ### Restricting to localhost
 
@@ -189,6 +199,8 @@ bash add-auth.sh <name> [--add]     # create or rotate a token (prints the heade
 | No data from Mealie | Verify `MEALIE_BASE_URL` and `MEALIE_API_KEY` in `.env`; check wrapper logs. |
 | No data from AnyList | Verify `ANYLIST_USERNAME` and `ANYLIST_PASSWORD` in `.env`; check wrapper logs (`docker compose logs -f anylist-mcp`). |
 | No data from Gitea | Verify `GITEA_HOST` and `GITEA_ACCESS_TOKEN` in `.env`; check wrapper logs (`docker compose logs -f gitea-mcp`). Token needs at least read access to the repos you query. |
+| No data from Actual | Verify `ACTUAL_SERVER_URL` and `ACTUAL_PASSWORD` in `.env`; check wrapper logs (`docker compose logs -f actual-mcp`). |
+| No data from Grist | Verify `GRIST_API_KEY` (and `GRIST_API_URL` for self-hosted) in `.env`; check wrapper logs (`docker compose logs -f grist-mcp`). The Grist MCP server has no read-only mode — all write tools are exposed. |
 | nginx won't start | Run `docker compose exec nginx nginx -t` to validate config. |
 
 ## Project layout
@@ -197,7 +209,7 @@ bash add-auth.sh <name> [--add]     # create or rotate a token (prints the heade
 docker-compose.yml           # one supergateway service per wrapped server, plus nginx
 .env.example                 # template for .env (secrets); .env itself is never committed
 add-auth.sh                  # creates/rotates auth/<name>.tokens and prints the X-MCP-PROXY-PASS header once
-Dockerfile.<name>            # one image per wrapped server (Dockerfile.mealie, Dockerfile.anylist, Dockerfile.gitea)
+Dockerfile.<name>            # one image per wrapped server (Dockerfile.mealie, Dockerfile.anylist, Dockerfile.gitea, Dockerfile.actual, Dockerfile.grist)
 nginx/nginx.conf             # main nginx config; includes nginx/locations/*.conf
 nginx/locations/<name>.conf  # one location block per wrapped server
 auth/                        # generated token files (gitignored, mounted read-only into nginx)
@@ -214,3 +226,7 @@ Private use. See individual upstream projects for their licenses:
 - [AnyList](https://www.anylist.com/)
 - [gitea-mcp](https://gitea.com/gitea/gitea-mcp)
 - [Gitea](https://about.gitea.com)
+- [actual-mcp](https://github.com/s-stefanov/actual-mcp)
+- [Actual Budget](https://actualbudget.org)
+- [mcp-server-grist](https://github.com/nic01asFr/mcp-server-grist)
+- [Grist](https://www.getgrist.com)

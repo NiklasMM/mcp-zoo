@@ -8,7 +8,7 @@ A small, private, self-hosted gateway for MCP (Model Context Protocol) servers, 
 
 - Each **stdio-based MCP server** is wrapped by [supergateway](https://github.com/supercorp-ai/supergateway) so it is reachable over **Streamable HTTP**.
 - **nginx** is the single public entry point (port `48080`). It routes by path (`/<name>`) to the matching wrapper and enforces **token auth via the `X-MCP-PROXY-PASS` header, with a separate token per wrapped server** (the deployment environment strips `Authorization` headers, so HTTP Basic auth cannot be used).
-- Currently wrapped: the Mealie MCP server (`https://github.com/rldiao/mealie-mcp-server`) at `/mealie`, the AnyList MCP server (`https://github.com/bobby060/anylist-mcp`) at `/anylist`, the Gitea MCP server (`https://gitea.com/gitea/gitea-mcp`) at `/gitea`, and the Actual Budget MCP server (`https://github.com/s-stefanov/actual-mcp`) at `/actual`.
+- Currently wrapped: the Mealie MCP server (`https://github.com/rldiao/mealie-mcp-server`) at `/mealie`, the AnyList MCP server (`https://github.com/bobby060/anylist-mcp`) at `/anylist`, the Gitea MCP server (`https://gitea.com/gitea/gitea-mcp`) at `/gitea`, the Actual Budget MCP server (`https://github.com/s-stefanov/actual-mcp`) at `/actual`, and the Grist MCP server (`https://github.com/nic01asFr/mcp-server-grist`) at `/grist`.
 
 This is for one person's private use. Prefer simple, auditable solutions over feature-rich ones. Do not introduce a heavy gateway or orchestration layer unless asked.
 
@@ -22,6 +22,8 @@ Dockerfile.<name>            # one image per wrapped server:
                              # mealie: node + uv/uvx, runs as node user, ENTRYPOINT supergateway
                              # anylist: node + git + build tools, clones and npm ci's the wrapped server
                              # gitea: multi-stage (golang:1.27-alpine builds gitea-mcp, node:22-slim runtime + supergateway)
+                             # actual: node + build tools, npm i -g actual-mcp pinned, runs as node user
+                             # grist: node + pinned uv image, pre-installs mcp-server-grist into a venv, runs as node user
 nginx/nginx.conf             # main nginx config; includes nginx/locations/*.conf
 nginx/locations/<name>.conf  # one location block per wrapped server
 auth/                        # generated token files (gitignored, mounted read-only into nginx)
@@ -45,6 +47,10 @@ docker compose logs -f mealie-mcp   # wrapper logs (first place to look when som
 docker compose logs -f nginx
 docker compose exec nginx nginx -t  # validate nginx config
 docker compose restart nginx        # pick up new/changed location files and token files
+                                    # (locations/ and auth/ are directory mounts, so they update live)
+# After editing nginx/nginx.conf itself, RESTART IS NOT ENOUGH: it is a single-file
+# bind mount and editing replaces the inode, so the old container keeps the old file.
+# Recreate instead: docker compose up -d --force-recreate nginx
 bash add-auth.sh <name> [--add]     # create or rotate a token (prints the header once)
 ```
 
@@ -75,6 +81,8 @@ Note: the `anylist-mcp` service was aligned with these conventions on 2026-10-12
 Note: the `gitea-mcp` service was added on 2026-10-25 wrapping [gitea.com/gitea/gitea-mcp](https://gitea.com/gitea/gitea-mcp). It uses a multi-stage Dockerfile (`golang:1.27-alpine` builds the static binary, `node:22-slim` runtime with supergateway pinned to 4.1.0, runs as `node` user, `ENTRYPOINT ["supergateway"]`). The stdio command is `gitea-mcp -t stdio`; the server reads `GITEA_HOST` and `GITEA_ACCESS_TOKEN` from the container environment, plus optional `GITEA_READONLY` / `GITEA_SCOPES` / `GITEA_TOOLS`. The wrapped source is pinned via `GITEA_MCP_REF` (defaults to the v1.11.0 commit `21f40d77`). The Gitea instance is fully configurable via `GITEA_HOST` — point it at gitea.com, a self-hosted instance, etc.
 
 Note: the `actual-mcp` service was added on 2026-11-22 wrapping [s-stefanov/actual-mcp](https://github.com/s-stefanov/actual-mcp) (`npm i -g actual-mcp`, pinned via `ACTUAL_MCP_VERSION=1.15.1` by default, supergateway pinned to 4.1.0, non-root `node` user, `ENTRYPOINT ["supergateway"]`, stdio command `actual-mcp`). It is wrapped **read-only**: no `--enable-write` flag, so write tools (create/update/delete) are never registered. It reads `ACTUAL_SERVER_URL` (scheme required, as seen from inside the Docker network), `ACTUAL_PASSWORD`, and optional `ACTUAL_BUDGET_SYNC_ID` / `ACTUAL_BUDGET_ENCRYPTION_PASSWORD` from the container environment; `@actual-app/api` downloads a local copy of the budget into `ACTUAL_DATA_DIR=/data`, which is a named volume (`actual-data`). The Actual connection is lazy — it is opened on the first tool call, not at process start, so `initialize`/`tools/list` work even before the budget is reachable. If Actual runs on the Docker host, enable `extra_hosts: host.docker.internal:host-gateway` on the service and use `http://host.docker.internal:5006`.
+
+Note: the `grist-mcp` service was added on 2026-12-19 wrapping [nic01asFr/mcp-server-grist](https://github.com/nic01asFr/mcp-server-grist) (PyPI package `mcp-server-grist`, pinned via the `GRIST_MCP_VERSION=0.2.2` build arg — the v0.2.2 tag, commit `8b963889`; note the repo's default branch is `official`, not `main`; supergateway pinned to 4.1.0, uv image pinned to `ghcr.io/astral-sh/uv:0.14.0`, non-root `node` user, `ENTRYPOINT ["supergateway"]`, stdio command `mcp-server-grist`, Python 3.12 venv at `/opt/grist-mcp` pre-installed at build time). It reads `GRIST_API_KEY` (required for tool calls) and optional `GRIST_API_URL` (default `https://docs.getgrist.com/api`, must include the `/api` suffix; `GRIST_API_HOST` is accepted as a fallback upstream) from the container environment. The Grist client is created lazily on the first tool call, so `initialize`/`tools/list` work even without a valid key. Upstream has **no read-only mode**: all 54 tools are exposed, including full CRUD on records/documents/tables/columns, webhooks, and access management — treat the wrapper as write-capable. Verified over stdio on 2026-12-19 (local venv, no Docker): the pinned package installs, `initialize` returns `serverInfo` GristMCP 0.2.2, and `tools/list` returns 54 tools, all without `GRIST_API_KEY` set. The end-to-end path through nginx has not been run yet (Docker daemon not accessible from the agent session).
 
 ## Rules and constraints
 
