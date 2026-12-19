@@ -1,31 +1,29 @@
-FROM node:22-slim
+FROM python:3.12-slim
 
-# ca-certificates for HTTPS to the Grist instance
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
- && rm -rf /var/lib/apt/lists/*
-
-# Pin with: docker compose build --build-arg SUPERGATEWAY_VERSION=x.y.z
-ARG SUPERGATEWAY_VERSION=4.1.0
-RUN npm install -g supergateway@${SUPERGATEWAY_VERSION}
-
-# uv installs the Python-based wrapped server (pinned image tag, not :latest)
-COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /usr/local/bin/
-
-# Pin the wrapped server to a specific PyPI version; override at build time to bump:
+# Pin the wrapped server and fastmcp (whose HTTP transport-security behavior
+# the nginx Host rewrite in nginx/locations/grist.conf relies on) to specific
+# versions; override at build time to bump:
 #   docker compose build --build-arg GRIST_MCP_VERSION=x.y.z grist-mcp
 ARG GRIST_MCP_VERSION=0.2.2
-# Managed Python must live outside /root so the node user can read it
-ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python
-RUN uv venv --python 3.12 /opt/grist-mcp \
- && uv pip install --python /opt/grist-mcp/bin/python "mcp-server-grist==${GRIST_MCP_VERSION}"
-ENV PATH="/opt/grist-mcp/bin:${PATH}"
+ARG FASTMCP_VERSION=4.2.10
+RUN pip install --no-cache-dir \
+      "mcp-server-grist==${GRIST_MCP_VERSION}" \
+      "fastmcp==${FASTMCP_VERSION}"
 
-# Python server reading GRIST_API_KEY / GRIST_API_URL from the environment and
-# talking to the Grist instance over HTTPS. Upstream has no read-only mode:
-# the full CRUD toolset is exposed. The Grist client is created lazily on the
-# first tool call, so initialize/tools/list work even without a valid key.
-USER node
+# Pre-compile bytecode so container start is fast
+RUN python -m compileall -q /usr/local/lib/python3.12/site-packages
+
+# Non-root user per repo convention
+RUN useradd --create-home --uid 1000 mcp
+USER mcp
 
 EXPOSE 8000
-ENTRYPOINT ["supergateway"]
+# Native streamable-HTTP mode — NO supergateway. The server runs as one
+# long-lived process, so initialize/tools/list answer in milliseconds.
+# (Via supergateway's stdio mode every new MCP session spawned a fresh Python
+# process, taking 2.6-5.6s — longer than Mistral's connector validation
+# timeout of ~2.5s.) Binding 0.0.0.0 is safe here: no ports are published,
+# only nginx can reach this container. Serves /mcp, matching the nginx
+# proxy_pass. fastmcp validates the Host header (421 on non-localhost
+# values), which is why nginx/locations/grist.conf rewrites it.
+ENTRYPOINT ["mcp-server-grist"]

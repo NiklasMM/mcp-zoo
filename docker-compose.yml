@@ -145,18 +145,18 @@ services:
       # including the /api suffix. Defaults to the hosted Grist; set
       # GRIST_API_URL in .env for a self-hosted instance.
       GRIST_API_URL: ${GRIST_API_URL:-https://docs.getgrist.com/api}
+    # Native streamable-HTTP mode (no supergateway): one long-lived process,
+    # answers in milliseconds. 0.0.0.0 is safe — no ports published, only
+    # nginx can reach this container. Serves /mcp, matching the nginx proxy_pass.
     command:
-      - --stdio
-      - "mcp-server-grist"
-      - --outputTransport
-      - streamableHttp
+      - --transport
+      - streamable-http
+      - --host
+      - 0.0.0.0
       - --port
       - "8000"
-      - --streamableHttpPath
+      - --path
       - /mcp
-      - --stateful
-      - --sessionTimeout
-      - "600000"
     # No ports published: only nginx can reach this container.
     # If Grist runs on the Docker host (Linux), uncomment:
     # extra_hosts:

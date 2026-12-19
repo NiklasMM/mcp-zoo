@@ -14,6 +14,7 @@ client ──(X-MCP-PROXY-PASS: <token>)──▶ nginx:48080/<name> ──▶ <
 - Each wrapped server has its **own token** — one token file (`auth/<name>.tokens`) per server.
 - nginx verifies the `X-MCP-PROXY-PASS` token, then strips it (and any `Authorization` header) before proxying; wrapped servers never see gateway credentials.
 - Responses may be SSE-formatted (`data: {...}` lines) — that's normal for Streamable HTTP.
+- The Grist server runs in its **native streamable-HTTP mode** (no supergateway): one long-lived process answering in milliseconds. This is required because Mistral's connector validation times out at ~2.5s while a per-session Python spawn behind supergateway takes longer. nginx rewrites the `Host` header on `/grist` because fastmcp's transport security rejects non-localhost values (421).
 
 ## Prerequisites
 
