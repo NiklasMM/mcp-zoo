@@ -24,9 +24,11 @@ services:
       MCP_HOST: 0.0.0.0
       MCP_PORT: "8000"
     # No ports published: only nginx can reach this container.
-    # If Mealie runs on the Docker host (Linux), uncomment:
-    # extra_hosts:
-    #   - "host.docker.internal:host-gateway"
+    # Map the public Mealie hostname to the Docker host so API calls don't
+    # hairpin through the public reverse proxy. Only correct while Mealie
+    # runs on this host; the hostname itself lives in the gitignored .env.
+    extra_hosts:
+      - "${MEALIE_HOSTNAME:?set MEALIE_HOSTNAME in .env}:host-gateway"
 
   anylist-mcp:
     build:
@@ -122,9 +124,11 @@ services:
       # Local copy of the budget downloaded by @actual-app/api (ACTUAL_DATA_DIR)
       - actual-data:/data
     # No ports published: only nginx can reach this container.
-    # If Actual runs on the Docker host (Linux), uncomment:
-    # extra_hosts:
-    #   - "host.docker.internal:host-gateway"
+    # Map the public Actual hostname to the Docker host so API calls don't
+    # hairpin through the public reverse proxy. Only correct while Actual
+    # runs on this host; the hostname itself lives in the gitignored .env.
+    extra_hosts:
+      - "${ACTUAL_HOSTNAME:?set ACTUAL_HOSTNAME in .env}:host-gateway"
 
   grist-mcp:
     build:
