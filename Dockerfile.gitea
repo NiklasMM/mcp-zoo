@@ -18,7 +18,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Pin with: docker compose build --build-arg SUPERGATEWAY_VERSION=x.y.z
-ARG SUPERGATEWAY_VERSION=4.1.0
+ARG SUPERGATEWAY_VERSION=4.5.0
 RUN npm install -g supergateway@${SUPERGATEWAY_VERSION}
 
 COPY --from=build /out/gitea-mcp /usr/local/bin/gitea-mcp
