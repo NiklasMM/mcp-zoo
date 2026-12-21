@@ -1,6 +1,6 @@
 # MCP Zoo
 
-A small, private, self-hosted gateway for [MCP](https://modelcontextprotocol.io) (Model Context Protocol) servers. Each stdio-based MCP server is wrapped by [supergateway](https://github.com/supercorp-ai/supergateway) and exposed over Streamable HTTP, with **nginx** as the single entry point enforcing per-server token auth via the `X-MCP-PROXY-PASS` header (the deployment environment strips `Authorization` headers, so HTTP Basic auth cannot be used).
+A small, private, self-hosted gateway for [MCP](https://modelcontextprotocol.io) (Model Context Protocol) servers. Stdio-based MCP servers are wrapped by [supergateway](https://github.com/supercorp-ai/supergateway) and exposed over Streamable HTTP (the Mealie and Grist servers run in their native streamable-HTTP mode instead), with **nginx** as the single entry point enforcing per-server token auth via the `X-MCP-PROXY-PASS` header (the deployment environment strips `Authorization` headers, so HTTP Basic auth cannot be used).
 
 Currently wrapped: the [Mealie MCP server](https://github.com/rldiao/mealie-mcp-server) at `/mealie`, the [AnyList MCP server](https://github.com/bobby060/anylist-mcp) at `/anylist`, the [Gitea MCP server](https://gitea.com/gitea/gitea-mcp) at `/gitea`, the [Actual Budget MCP server](https://github.com/s-stefanov/actual-mcp) at `/actual`, and the [Grist MCP server](https://github.com/nic01asFr/mcp-server-grist) at `/grist`.
 
@@ -14,7 +14,7 @@ client ──(X-MCP-PROXY-PASS: <token>)──▶ nginx:48080/<name> ──▶ <
 - Each wrapped server has its **own token** — one token file (`auth/<name>.tokens`) per server.
 - nginx verifies the `X-MCP-PROXY-PASS` token, then strips it (and any `Authorization` header) before proxying; wrapped servers never see gateway credentials.
 - Responses may be SSE-formatted (`data: {...}` lines) — that's normal for Streamable HTTP.
-- The Grist server runs in its **native streamable-HTTP mode** (no supergateway): one long-lived process answering in milliseconds. This is required because Mistral's connector validation times out at ~2.5s while a per-session Python spawn behind supergateway takes longer. nginx rewrites the `Host` header on `/grist` because fastmcp's transport security rejects non-localhost values (421).
+- The Grist and Mealie servers run in their **native streamable-HTTP mode** (no supergateway): one long-lived process answering in milliseconds. This is required because Mistral's connector validation times out at ~2.5s while a per-session Python spawn behind supergateway takes longer. nginx rewrites the `Host` header on `/grist` because fastmcp's transport security rejects non-localhost values (421); `/mealie` needs no rewrite — the official MCP SDK only auto-enables Host validation for loopback binds, and mealie-mcp binds `0.0.0.0`. Note that mealie-mcp health-checks Mealie at startup and exits if it is unreachable or the API key is invalid.
 
 ## Prerequisites
 
@@ -87,8 +87,8 @@ Accept: application/json, text/event-stream
 | Variable | Required | Description |
 |---|---|---|
 | `MEALIE_BASE_URL` | Yes | Base URL of your Mealie instance (e.g. `https://mealie.example.com`) |
-| `MEALIE_API_KEY` | Yes | Mealie API token |
-| `MEALIE_MCP_SOURCE` | No | Pin the Mealie MCP server to a specific commit: `git+https://github.com/rldiao/mealie-mcp-server@<sha>` |
+| `MEALIE_API_KEY` | Yes | Mealie API token. The server health-checks Mealie at startup and exits if unreachable or the key is invalid (container crash-loops until fixed) |
+| `MEALIE_MCP_REF` | No | Build arg (in `Dockerfile.mealie`, not `.env`): pin the Mealie MCP server to a specific commit, e.g. `docker compose build --build-arg MEALIE_MCP_REF=<sha> mealie-mcp` |
 | `ANYLIST_USERNAME` | Yes | AnyList account email |
 | `ANYLIST_PASSWORD` | Yes | AnyList account password |
 | `ANYLIST_LIST_NAME` | Yes | Default shopping list for calls that omit `list_name` |
@@ -186,7 +186,7 @@ bash add-auth.sh <name> [--add]     # create or rotate a token (prints the heade
 - **The `X-MCP-PROXY-PASS` token over plain HTTP** is sent in clear text. Keep this on localhost or a trusted VPN. For remote access, add TLS (nginx certificate, or put Caddy / Tailscale Serve in front).
 - **Never commit** `.env` or `auth/` — both are gitignored.
 - **One token per server** — don't share token files across servers. Token files are plaintext secrets; keep them `chmod 600` inside the gitignored `auth/` directory.
-- Wrapper containers publish no ports. `no-new-privileges` is set on the Mealie wrapper; the AnyList wrapper does not set it yet.
+- Wrapper containers publish no ports. `no-new-privileges` is set on all wrappers.
 - nginx strips the `X-MCP-PROXY-PASS` header (and any `Authorization` header) before proxying to the wrapped server.
 
 ## Troubleshooting
@@ -196,8 +196,8 @@ bash add-auth.sh <name> [--add]     # create or rotate a token (prints the heade
 | `401 Unauthorized` | Wrong or missing `X-MCP-PROXY-PASS` token, or `auth/<name>.tokens` missing. Re-run `add-auth.sh`, then reload nginx (`docker compose exec nginx nginx -s reload`). |
 | `404 Not Found` | Wrong path, or `nginx/locations/<name>.conf` not mounted. Restart nginx. |
 | `502 Bad Gateway` | Wrapper container is down or crashing. Check `docker compose logs -f <name>-mcp`. |
-| Wrapper exits at start | Check `supergateway --help` flags; verify the stdio command runs. |
-| No data from Mealie | Verify `MEALIE_BASE_URL` and `MEALIE_API_KEY` in `.env`; check wrapper logs. |
+| Wrapper exits at start | Check `supergateway --help` flags; verify the stdio command runs. For `mealie-mcp` (native mode): the server health-checks Mealie at startup (`/api/app/about` + `/api/users/self`) and exits if Mealie is unreachable from the container or the API key is invalid — check `docker compose logs -f mealie-mcp`. |
+| No data from Mealie | Verify `MEALIE_BASE_URL` and `MEALIE_API_KEY` in `.env`; check wrapper logs. The Mealie MCP server has no read-only mode — all write tools are exposed. |
 | No data from AnyList | Verify `ANYLIST_USERNAME` and `ANYLIST_PASSWORD` in `.env`; check wrapper logs (`docker compose logs -f anylist-mcp`). |
 | No data from Gitea | Verify `GITEA_HOST` and `GITEA_ACCESS_TOKEN` in `.env`; check wrapper logs (`docker compose logs -f gitea-mcp`). Token needs at least read access to the repos you query. |
 | No data from Actual | Verify `ACTUAL_SERVER_URL` and `ACTUAL_PASSWORD` in `.env`; check wrapper logs (`docker compose logs -f actual-mcp`). |

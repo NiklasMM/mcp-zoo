@@ -1,34 +1,28 @@
 name: mcp-gateway
 
 services:
-  # One supergateway per wrapped stdio server. They all reuse the same image
-  # (built once from ./supergateway); add more services like this one.
+  # stdio-based servers are wrapped by supergateway (one service each);
+  # mealie-mcp and grist-mcp run in their server's native streamable-HTTP
+  # mode instead (no supergateway) — see the notes in AGENTS.md.
   mealie-mcp:
     build:
       context: .
       dockerfile: Dockerfile.mealie
-
-    image: mcp-supergateway:local
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    command:
-      - --stdio
-      - "uvx ${MEALIE_MCP_SOURCE:-git+https://github.com/rldiao/mealie-mcp-server}"
-      - --outputTransport
-      - streamableHttp
-      - --port
-      - "8000"
-      - --streamableHttpPath
-      - /mcp
-      - --stateful
-      - --sessionTimeout
-      - "600000"
     environment:
       MEALIE_BASE_URL: ${MEALIE_BASE_URL:?set MEALIE_BASE_URL in .env}
       MEALIE_API_KEY: ${MEALIE_API_KEY:?set MEALIE_API_KEY in .env}
-    volumes:
-      - uv-cache:/cache
+      # Native streamable-HTTP mode (no supergateway): one long-lived
+      # process, answers in milliseconds. 0.0.0.0 is safe — no ports
+      # published, only nginx can reach this container. Serves /mcp (SDK
+      # default), matching the nginx proxy_pass. The server health-checks
+      # Mealie at startup and EXITS if it is unreachable or the API key is
+      # invalid (watch: docker compose logs -f mealie-mcp).
+      MCP_TRANSPORT: streamable-http
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8000"
     # No ports published: only nginx can reach this container.
     # If Mealie runs on the Docker host (Linux), uncomment:
     # extra_hosts:
@@ -176,5 +170,4 @@ services:
       - ./auth:/etc/nginx/auth:ro
 
 volumes:
-  uv-cache:
   actual-data:
