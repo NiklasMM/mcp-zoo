@@ -1,0 +1,26 @@
+{
+  // Gateway port; nginx proxies to http://actual-mcp:8000/mcp
+  "port": 8000,
+  "mcpServers": {
+    "actual": {
+      // No --enable-write: the wrapped server stays read-only.
+      // Env (ACTUAL_SERVER_URL, ACTUAL_PASSWORD, ...) is inherited from the
+      // container environment, as with the previous --stdio command line.
+      "command": "actual-mcp",
+      "outputTransport": "streamableHttp",
+      "stateful": true,
+      "sessionTimeout": 600000,
+      // Path prefix "/" + the default streamableHttpPath "/mcp" puts the
+      // endpoint at exactly /mcp (not /actual/mcp), so the nginx location
+      // stays unchanged.
+      "path": "/",
+      // One warm shared process for all clients instead of one per session:
+      // a single handle on the budget file in /data, no per-session respawn
+      // and full re-sync, and session cleanup never signals the process.
+      // Requires supergateway >= 4.5.0; settings are config-file only.
+      "processSharing": "all",
+      "maxProcesses": 1,
+      "minProcesses": 1
+    }
+  }
+}

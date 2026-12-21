@@ -107,22 +107,16 @@ services:
       ACTUAL_BUDGET_SYNC_ID: ${ACTUAL_BUDGET_SYNC_ID:-}
       # Optional: only needed for end-to-end encrypted budget files
       # ACTUAL_BUDGET_ENCRYPTION_PASSWORD: ${ACTUAL_BUDGET_ENCRYPTION_PASSWORD:-}
+    # Runs from a config file (supergateway/actual.json): streamable HTTP on
+    # /mcp, stateful, and one warm shared actual-mcp process for all clients
+    # (processSharing) instead of one per session — see Service notes.
     command:
-      - --stdio
-      # No --enable-write: the wrapped server stays read-only
-      - "actual-mcp"
-      - --outputTransport
-      - streamableHttp
-      - --port
-      - "8000"
-      - --streamableHttpPath
-      - /mcp
-      - --stateful
-      - --sessionTimeout
-      - "600000"
+      - --config
+      - /etc/supergateway/actual.json
     volumes:
       # Local copy of the budget downloaded by @actual-app/api (ACTUAL_DATA_DIR)
       - actual-data:/data
+      - ./supergateway/actual.json:/etc/supergateway/actual.json:ro
     # No ports published: only nginx can reach this container.
     # Map the public Actual hostname to the Docker host so API calls don't
     # hairpin through the public reverse proxy. Only correct while Actual
